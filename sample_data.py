@@ -206,7 +206,7 @@ def add_sample_data():
 
 if __name__ == "__main__":
     try:
-        print("🚀 Finance Live Tracker - Sample Data Setup")
+        print("🚀 The Debt Killer 🗡️ - Sample Data Setup")
         print("="*50)
         print("\nThis script will add sample financial data to your tracker.")
         print("Make sure the application is running (http://localhost:8000)")

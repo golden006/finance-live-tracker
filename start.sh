@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "🚀 Starting Finance Live Tracker..."
+echo "🚀 Starting The Debt Killer 🗡️..."
 echo ""
 
 # Check if .env exists, if not create from example
@@ -31,7 +31,7 @@ echo "⏳ Waiting for services to be ready..."
 sleep 10
 
 echo ""
-echo "✅ Finance Live Tracker is running!"
+echo "✅ The Debt Killer 🗡️ is running!"
 echo ""
 echo "📊 Access the application:"
 echo "   Web UI:              http://localhost:8000"

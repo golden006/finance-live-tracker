@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
-    title="Finance Live Tracker",
+    title="The Debt Killer 🗡️",
     description="Real-time financial tracking and net worth calculator",
     version="1.0.0"
 )
@@ -54,10 +54,10 @@ async def root():
         return """
         <html>
             <head>
-                <title>Finance Live Tracker - Login</title>
+                <title>The Debt Killer 🗡️ - Login</title>
             </head>
             <body>
-                <h1>Finance Live Tracker</h1>
+                <h1>The Debt Killer 🗡️</h1>
                 <p>Please create static/login.html for the login page</p>
                 <p>Visit <a href="/docs">/docs</a> for API documentation.</p>
             </body>
@@ -75,10 +75,10 @@ async def dashboard_page():
         return """
         <html>
             <head>
-                <title>Finance Live Tracker</title>
+                <title>The Debt Killer 🗡️</title>
             </head>
             <body>
-                <h1>Finance Live Tracker API</h1>
+                <h1>The Debt Killer 🗡️ API</h1>
                 <p>API is running. Visit <a href="/docs">/docs</a> for API documentation.</p>
                 <p>Frontend UI is being served from /static/index.html</p>
             </body>

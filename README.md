@@ -1,4 +1,4 @@
-# 💰 Finance Live Tracker
+# 💰 The Debt Killer 🗡️
 
 A comprehensive real-time financial tracking web application that monitors your net worth, assets, liabilities, income, expenses, and investments. Built with Python, FastAPI, PostgreSQL, Redis, and Docker.
 
