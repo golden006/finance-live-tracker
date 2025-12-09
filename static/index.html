@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Finance Live Tracker</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        // Check authentication before page loads
+        (function() {
+            const token = localStorage.getItem('auth_token');
+            if (!token) {
+                console.log('No auth token found, redirecting to login');
+                window.location.href = '/';
+                return;
+            }
+            
+            console.log('Auth token found:', token.substring(0, 20) + '...');
+            
+            // Verify token is valid (async, but don't block page load)
+            fetch('http://localhost:8000/auth/me', {
+                headers: {
+                    'Authorization': `Bearer ${token}`
+                }
+            })
+            .then(response => {
+                console.log('Auth check response:', response.status);
+                if (!response.ok) {
+                    console.log('Token invalid, clearing and redirecting');
+                    localStorage.removeItem('auth_token');
+                    localStorage.removeItem('user');
+                    window.location.href = '/';
+                }
+            })
+            .catch((error) => {
+                console.error('Auth check error:', error);
+                // Network error, allow page to load but API calls will fail
+            });
+        })();
+    </script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <div>
+                    <h1>💰 Finance Live Tracker</h1>
+                    <p class="subtitle">Real-time Net Worth & Financial Dashboard</p>
+                </div>
+                <div style="text-align: right;">
+                    <p id="user-info" style="color: var(--text-secondary); margin-bottom: 0.5rem;"></p>
+                    <button onclick="logout()" class="btn-secondary" style="padding: 0.5rem 1rem;">Logout</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Net Worth Summary -->
+        <section class="summary-cards">
+            <div class="card net-worth">
+                <h2>Net Worth</h2>
+                <div class="amount" id="netWorth">$0.00</div>
+                <div class="change" id="netWorthChange">+$0.00 today</div>
+            </div>
+            
+            <div class="card assets">
+                <h2>Total Assets</h2>
+                <div class="amount" id="totalAssets">$0.00</div>
+                <div class="breakdown" id="assetsBreakdown"></div>
+            </div>
+            
+            <div class="card liabilities">
+                <h2>Total Liabilities</h2>
+                <div class="amount negative" id="totalLiabilities">$0.00</div>
+                <div class="breakdown" id="liabilitiesBreakdown"></div>
+            </div>
+            
+            <div class="card investments">
+                <h2>Investments</h2>
+                <div class="amount" id="totalInvestments">$0.00</div>
+                <div class="breakdown" id="investmentsBreakdown"></div>
+            </div>
+        </section>
+
+        <!-- Cash Flow -->
+        <section class="cash-flow-section">
+            <div class="card">
+                <h2>💵 Monthly Cash Flow</h2>
+                <div class="cash-flow-grid">
+                    <div class="cash-flow-item positive">
+                        <span class="label">Income</span>
+                        <span class="value" id="monthlyIncome">$0.00</span>
+                    </div>
+                    <div class="cash-flow-item negative">
+                        <span class="label">Expenses</span>
+                        <span class="value" id="monthlyExpenses">$0.00</span>
+                    </div>
+                    <div class="cash-flow-item negative">
+                        <span class="label">Debt Payments</span>
+                        <span class="value" id="monthlyDebtPayments">$0.00</span>
+                    </div>
+                    <div class="cash-flow-item">
+                        <span class="label">Net Cash Flow</span>
+                        <span class="value" id="netCashFlow">$0.00</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tabs -->
+        <div class="tabs">
+            <button class="tab-button active" onclick="showTab('assets-tab')">Assets</button>
+            <button class="tab-button" onclick="showTab('debts-tab')">Debts</button>
+            <button class="tab-button" onclick="showTab('expenses-tab')">Expenses</button>
+            <button class="tab-button" onclick="showTab('investments-tab')">Investments</button>
+            <button class="tab-button" onclick="showTab('income-tab')">Income</button>
+        </div>
+
+        <!-- Assets Tab -->
+        <div id="assets-tab" class="tab-content active">
+            <div class="section-header">
+                <h2>📊 Assets</h2>
+                <button class="btn-primary" onclick="showAddAssetModal()">+ Add Asset</button>
+            </div>
+            <div id="assetsList" class="items-list"></div>
+        </div>
+
+        <!-- Debts Tab -->
+        <div id="debts-tab" class="tab-content">
+            <div class="section-header">
+                <h2>💳 Debts & Interest Analysis</h2>
+                <button class="btn-primary" onclick="showAddDebtModal()">+ Add Debt</button>
+            </div>
+            
+            <div class="debt-summary card">
+                <h3>Debt Payoff Timeline</h3>
+                
+                <div class="additional-contribution" style="margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-color);">
+                    <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 0.5rem;">
+                        <label style="font-weight: 600; white-space: nowrap;">Additional Monthly Debt Payment:</label>
+                        <input type="text" inputmode="decimal" id="additionalContribution" placeholder="0" value="0" 
+                               style="width: 120px; padding: 0.5rem 0.75rem; background: var(--bg-color); border: 2px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 1rem; font-weight: 500;"
+                               onfocus="this.select()"
+                               onblur="formatAdditionalContribution(this)"
+                               onkeypress="return (event.charCode >= 48 && event.charCode <= 57) || event.charCode === 46"
+                               onchange="updateAdditionalContribution(parseFloat(this.value.replace(/[^0-9.]/g, '')) || 0)">
+                    </div>
+                    <div style="color: var(--text-secondary); font-size: 0.85rem; font-style: italic;">
+                        💡 This amount cascades to the next debt when one is paid off
+                    </div>
+                </div>
+                
+                <div style="display: grid; gap: 1rem;">
+                    <div class="debt-free-date">
+                        <span class="label">🎯 All Debts Paid Off:</span>
+                        <span class="value" id="debtFreeDate" style="font-weight: 600;">Calculating...</span>
+                    </div>
+                    <div class="debt-free-date">
+                        <span class="label">🏠 Excluding Mortgage:</span>
+                        <span class="value" id="debtFreeDateNoMortgage">Calculating...</span>
+                    </div>
+                    <div class="debt-free-date">
+                        <span class="label">🚗 Excluding Mortgage & Car Loans:</span>
+                        <span class="value" id="debtFreeDateNoMortgageNoCar">Calculating...</span>
+                    </div>
+                    <div class="total-interest" style="margin-top: 0.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+                        <span class="label">Total Daily Interest Cost:</span>
+                        <span class="value negative" id="totalDailyInterest">$0.00</span>
+                    </div>
+                    <div class="total-interest">
+                        <span class="label">💰 Total Lifetime Interest Paid:</span>
+                        <span class="value negative" id="totalLifetimeInterest" style="font-weight: 600; font-size: 1.1rem;">$0</span>
+                    </div>
+                </div>
+            </div>
+            
+            <h3>Debt Prioritization (Avalanche Method)</h3>
+            <div id="debtsList" class="items-list"></div>
+            
+            <div class="card" style="margin-top: 2rem;">
+                <h3>📊 Debt Payoff Projection</h3>
+                <canvas id="debtProjectionChart" style="max-height: 400px;"></canvas>
+                <div id="debtColorLegend" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);"></div>
+            </div>
+        </div>
+
+        <!-- Expenses Tab -->
+        <div id="expenses-tab" class="tab-content">
+            <div class="section-header">
+                <h2>💸 Expenses</h2>
+                <button class="btn-primary" onclick="showAddExpenseModal()">+ Add Expense</button>
+            </div>
+            <div id="expensesList" class="items-list"></div>
+        </div>
+
+        <!-- Investments Tab -->
+        <div id="investments-tab" class="tab-content">
+            <div class="section-header">
+                <h2>📈 Investments</h2>
+                <button class="btn-primary" onclick="showAddInvestmentModal()">+ Add Investment</button>
+            </div>
+            <div id="investmentsList" class="items-list"></div>
+        </div>
+
+        <!-- Income Tab -->
+        <div id="income-tab" class="tab-content">
+            <div class="section-header">
+                <h2>💰 Income Sources</h2>
+                <button class="btn-primary" onclick="showAddIncomeModal()">+ Add Income</button>
+            </div>
+            <div id="incomeList" class="items-list"></div>
+        </div>
+
+        <!-- Value Changes Section -->
+        <section class="depreciation-section">
+            <div class="card">
+                <h2>📊 Asset Value Changes</h2>
+                <div id="depreciationList" class="items-list"></div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Modals will be dynamically created -->
+    <div id="modalContainer"></div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
+
