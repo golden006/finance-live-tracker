@@ -121,6 +121,7 @@ class LiabilityUpdate(BaseModel):
     monthly_payment: Optional[float] = None
     next_payment_date: Optional[datetime] = None
     is_active: Optional[bool] = None
+    asset_id: Optional[int] = None
 
 
 class Liability(LiabilityBase):
