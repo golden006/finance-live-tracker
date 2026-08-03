@@ -62,3 +62,4 @@ htmlcov/
 # Migration scripts (one-time use)
 migrate_*.py
 
+statements/
