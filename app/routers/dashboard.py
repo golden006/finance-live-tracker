@@ -110,3 +110,25 @@ def calculate_custom_payoff(
         "daily_interest": CalculationService.calculate_daily_interest(balance, annual_rate)
     }
 
+
+@router.get("/income-projection")
+def get_income_projection(
+    months: int = 60,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get projected monthly income for N months into the future"""
+    projection = CalculationService.calculate_projected_income(db, current_user.id, months)
+    return {"projection": projection, "months": months}
+
+
+@router.get("/payoff-scenario")
+def get_payoff_scenario(
+    extra_per_month: float = 0,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get detailed payoff scenario with avalanche vs snowball comparison"""
+    scenario = CalculationService.calculate_payoff_scenario(db, current_user.id, extra_per_month)
+    return scenario
+

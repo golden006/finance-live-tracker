@@ -93,7 +93,25 @@ function showTab(tabId) {
     
     // Show selected tab
     document.getElementById(tabId).classList.add('active');
-    event.target.classList.add('active');
+    if (event && event.target) {
+        event.target.classList.add('active');
+    } else {
+        // Find the button that matches this tab
+        const buttons = document.querySelectorAll('.tab-button');
+        buttons.forEach(btn => {
+            if (btn.getAttribute('onclick') && btn.getAttribute('onclick').includes(tabId)) {
+                btn.classList.add('active');
+            }
+        });
+    }
+    
+    // Load data for specific tabs
+    if (tabId === 'statements-tab') {
+        loadStatements();
+    } else if (tabId === 'projections-tab') {
+        loadIncomeProjection();
+        loadPayoffScenario();
+    }
 }
 
 // Load Dashboard Data
@@ -988,6 +1006,9 @@ function createIncomeCard(income) {
     const card = document.createElement('div');
     card.className = 'item-card';
     
+    const growthTypeDisplay = income.growth_type || 'fixed';
+    const endDateDisplay = income.expected_end_date ? new Date(income.expected_end_date).toLocaleDateString() : 'None';
+    
     card.innerHTML = `
         <div class="item-info">
             <h3>${income.name}</h3>
@@ -999,6 +1020,18 @@ function createIncomeCard(income) {
                 <div class="item-detail">
                     <span class="label">Frequency</span>
                     <span class="value">${income.frequency}</span>
+                </div>
+                <div class="item-detail">
+                    <span class="label">Growth Type</span>
+                    <span class="value">${growthTypeDisplay}</span>
+                </div>
+                <div class="item-detail">
+                    <span class="label">Annual Raise %</span>
+                    <span class="value">${income.annual_raise_percentage || 0}%</span>
+                </div>
+                <div class="item-detail">
+                    <span class="label">End Date</span>
+                    <span class="value">${endDateDisplay}</span>
                 </div>
             </div>
         </div>
@@ -2100,6 +2133,30 @@ function showAddIncomeModal() {
                 </div>
             </div>
             
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Growth Type</label>
+                    <select name="growth_type">
+                        <option value="fixed">Fixed (no growth)</option>
+                        <option value="linear">Linear (same raise each year)</option>
+                        <option value="compound">Compound (raises compound)</option>
+                    </select>
+                    <small>How income grows over time</small>
+                </div>
+                
+                <div class="form-group">
+                    <label>Annual Raise %</label>
+                    <input type="number" name="annual_raise_percentage" step="0.1" value="3.0" placeholder="3.0">
+                    <small>Expected annual raise percentage</small>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label>Expected End Date</label>
+                <input type="date" name="expected_end_date">
+                <small>For temporary income sources (leave blank for permanent)</small>
+            </div>
+            
             <div class="form-group">
                 <label>Notes</label>
                 <textarea name="notes" rows="2" placeholder="Additional details..."></textarea>
@@ -2134,8 +2191,14 @@ async function submitIncome(event) {
         frequency: formData.get('frequency'),
         notes: formData.get('notes') || null,
         is_recurring: formData.get('is_recurring') === 'on',
-        is_active: true
+        is_active: true,
+        growth_type: formData.get('growth_type'),
+        annual_raise_percentage: parseFloat(formData.get('annual_raise_percentage')) || 3.0
     };
+    
+    if (formData.get('expected_end_date')) {
+        data.expected_end_date = formData.get('expected_end_date');
+    }
     
     try {
         const response = await authFetch(`${API_BASE}/income/`, {
@@ -2254,5 +2317,471 @@ function formatCurrency(amount) {
         currency: 'USD',
         minimumFractionDigits: 2
     }).format(amount);
+}
+
+// ==================== STATEMENTS ====================
+
+let currentStatementId = null;
+let incomeProjectionChart = null;
+let payoffScenarioChart = null;
+
+async function uploadStatement(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    const formData = new FormData();
+    formData.append('file', file);
+    
+    try {
+        showNotification('Uploading and parsing statement...', 'info');
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE}/statements/upload`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            },
+            body: formData
+        });
+        
+        if (response.ok) {
+            const result = await response.json();
+            showNotification(`Statement uploaded! ${result.transaction_count} transactions parsed.`, 'success');
+            loadStatements();
+        } else {
+            const error = await response.json();
+            alert('Error: ' + (error.detail || 'Failed to upload statement'));
+        }
+        
+        // Reset file input
+        event.target.value = '';
+    } catch (error) {
+        console.error('Error uploading statement:', error);
+        alert('Error uploading statement: ' + error.message);
+        event.target.value = '';
+    }
+}
+
+async function loadStatements() {
+    try {
+        const response = await authFetch(`${API_BASE}/statements/`);
+        const statements = await response.json();
+        
+        const container = document.getElementById('statementsList');
+        container.innerHTML = '';
+        
+        if (statements.length === 0) {
+            container.innerHTML = '<p style="color: var(--text-secondary); text-align: center; padding: 2rem;">No statements uploaded yet. Click "Upload Statement" to get started.</p>';
+            return;
+        }
+        
+        statements.forEach(stmt => {
+            const card = document.createElement('div');
+            card.className = 'item-card';
+            const statusColor = stmt.status === 'error' ? 'negative' : stmt.status === 'categorized' ? 'positive' : '';
+            card.innerHTML = `
+                <div class="item-info">
+                    <h3>📄 ${stmt.filename}</h3>
+                    <div class="item-details">
+                        <div class="item-detail">
+                            <span class="label">Upload Date</span>
+                            <span class="value">${new Date(stmt.upload_date).toLocaleDateString()}</span>
+                        </div>
+                        <div class="item-detail">
+                            <span class="label">Transactions</span>
+                            <span class="value">${stmt.transaction_count}</span>
+                        </div>
+                        <div class="item-detail">
+                            <span class="label">Status</span>
+                            <span class="value ${statusColor}">${stmt.status}</span>
+                        </div>
+                        <div class="item-detail">
+                            <span class="label">File Type</span>
+                            <span class="value">${stmt.file_type || 'N/A'}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="item-actions">
+                    <button class="btn-secondary" onclick="viewTransactions(${stmt.id})">View Transactions</button>
+                    <button class="btn-secondary" onclick="categorizeStatement(${stmt.id}, false)">Auto-Categorize</button>
+                    <button class="btn-danger" onclick="deleteStatement(${stmt.id})">Delete</button>
+                </div>
+            `;
+            container.appendChild(card);
+        });
+    } catch (error) {
+        console.error('Error loading statements:', error);
+    }
+}
+
+async function viewTransactions(statementId) {
+    currentStatementId = statementId;
+    
+    try {
+        const response = await authFetch(`${API_BASE}/statements/${statementId}/transactions`);
+        const transactions = await response.json();
+        
+        const view = document.getElementById('transactionsView');
+        const list = document.getElementById('transactionsList');
+        
+        view.style.display = 'block';
+        list.innerHTML = '';
+        
+        if (transactions.length === 0) {
+            list.innerHTML = '<p style="color: var(--text-secondary); text-align: center; padding: 1rem;">No transactions found.</p>';
+            return;
+        }
+        
+        transactions.forEach(tx => {
+            const card = document.createElement('div');
+            card.className = 'item-card';
+            const amountClass = tx.amount > 0 ? 'positive' : 'negative';
+            const amountSign = tx.amount > 0 ? '+' : '';
+            const categoryColor = tx.is_categorized ? (tx.transaction_type === 'income' ? 'positive' : 'negative') : '';
+            
+            card.innerHTML = `
+                <div class="item-info">
+                    <h3>${tx.description}</h3>
+                    <div class="item-details">
+                        <div class="item-detail">
+                            <span class="label">Date</span>
+                            <span class="value">${new Date(tx.date).toLocaleDateString()}</span>
+                        </div>
+                        <div class="item-detail">
+                            <span class="label">Amount</span>
+                            <span class="value ${amountClass}">${amountSign}${formatCurrency(Math.abs(tx.amount))}</span>
+                        </div>
+                        <div class="item-detail">
+                            <span class="label">Type</span>
+                            <span class="value ${categoryColor}">${tx.transaction_type || 'Uncategorized'}</span>
+                        </div>
+                        <div class="item-detail">
+                            <span class="label">Category</span>
+                            <span class="value">
+                                <select onchange="updateTransactionCategory(${tx.id}, this.value, 'category')" style="background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-primary); padding: 0.25rem; border-radius: 4px;">
+                                    <option value="">${tx.category || 'Select...'}</option>
+                                    <option value="income">Income</option>
+                                    <option value="shopping">Shopping</option>
+                                    <option value="gas">Gas</option>
+                                    <option value="groceries">Groceries</option>
+                                    <option value="dining">Dining</option>
+                                    <option value="utilities">Utilities</option>
+                                    <option value="transportation">Transportation</option>
+                                    <option value="entertainment">Entertainment</option>
+                                    <option value="healthcare">Healthcare</option>
+                                    <option value="insurance">Insurance</option>
+                                    <option value="fitness">Fitness</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </span>
+                        </div>
+                        <div class="item-detail">
+                            <span class="label">Recurring</span>
+                            <span class="value">${tx.is_recurring ? 'Yes' : 'No'}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            list.appendChild(card);
+        });
+        
+        // Scroll to transactions view
+        view.scrollIntoView({ behavior: 'smooth' });
+    } catch (error) {
+        console.error('Error loading transactions:', error);
+    }
+}
+
+async function categorizeStatement(statementId, createRecords) {
+    try {
+        showNotification('Categorizing transactions...', 'info');
+        const response = await authFetch(`${API_BASE}/statements/${statementId}/categorize`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ create_income_expenses: createRecords })
+        });
+        
+        if (response.ok) {
+            const result = await response.json();
+            let msg = `Categorized ${result.categorized} transactions!`;
+            if (createRecords && result.income_created > 0) {
+                msg += ` Created ${result.income_created} income records.`;
+            }
+            if (createRecords && result.expenses_created > 0) {
+                msg += ` Created ${result.expenses_created} expense records.`;
+            }
+            showNotification(msg, 'success');
+            loadStatements();
+            if (currentStatementId === statementId) {
+                viewTransactions(statementId);
+            }
+            // Reload dashboard to show new income/expense records
+            loadDashboard();
+        } else {
+            const error = await response.json();
+            alert('Error: ' + (error.detail || 'Failed to categorize'));
+        }
+    } catch (error) {
+        console.error('Error categorizing:', error);
+        alert('Error categorizing transactions: ' + error.message);
+    }
+}
+
+async function updateTransactionCategory(transactionId, value, field) {
+    // Find the statement ID from current view
+    if (!currentStatementId) return;
+    
+    try {
+        const update = {};
+        update[field] = value;
+        
+        const response = await authFetch(`${API_BASE}/statements/${currentStatementId}/transactions/${transactionId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(update)
+        });
+        
+        if (response.ok) {
+            showNotification('Transaction updated!', 'success');
+        }
+    } catch (error) {
+        console.error('Error updating transaction:', error);
+    }
+}
+
+async function deleteStatement(statementId) {
+    if (!confirm('Are you sure you want to delete this statement and all its transactions?')) return;
+    
+    try {
+        await authFetch(`${API_BASE}/statements/${statementId}`, { method: 'DELETE' });
+        showNotification('Statement deleted.', 'success');
+        loadStatements();
+        document.getElementById('transactionsView').style.display = 'none';
+    } catch (error) {
+        console.error('Error deleting statement:', error);
+    }
+}
+
+// ==================== INCOME PROJECTION ====================
+
+async function loadIncomeProjection() {
+    const monthsSelect = document.getElementById('projectionMonths');
+    const months = monthsSelect ? parseInt(monthsSelect.value) : 60;
+    
+    try {
+        const response = await authFetch(`${API_BASE}/dashboard/income-projection?months=${months}`);
+        const data = await response.json();
+        
+        if (data.projection && data.projection.length > 0) {
+            renderIncomeProjectionChart(data.projection);
+        }
+    } catch (error) {
+        console.error('Error loading income projection:', error);
+    }
+}
+
+function renderIncomeProjectionChart(projection) {
+    const canvas = document.getElementById('incomeProjectionChart');
+    if (!canvas) return;
+    
+    if (incomeProjectionChart) {
+        incomeProjectionChart.destroy();
+    }
+    
+    const labels = projection.map(p => {
+        const d = new Date(p.date);
+        return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    });
+    
+    const incomeData = projection.map(p => p.total_income);
+    
+    const ctx = canvas.getContext('2d');
+    
+    incomeProjectionChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Projected Monthly Income',
+                data: incomeData,
+                borderColor: 'rgb(34, 197, 94)',
+                backgroundColor: 'rgba(34, 197, 94, 0.15)',
+                borderWidth: 2,
+                fill: true,
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                title: {
+                    display: true,
+                    text: 'Projected Income Over Time',
+                    color: '#f1f5f9',
+                    font: { size: 14, weight: 'bold' }
+                },
+                legend: {
+                    labels: { color: '#f1f5f9' }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            return 'Income: ' + formatCurrency(context.parsed.y);
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: { color: '#94a3b8' },
+                    grid: { color: '#334155' }
+                },
+                y: {
+                    ticks: {
+                        color: '#94a3b8',
+                        callback: function(value) { return '$' + (value / 1000).toFixed(0) + 'k'; }
+                    },
+                    grid: { color: '#334155' },
+                    title: { display: true, text: 'Monthly Income ($)', color: '#f1f5f9' }
+                }
+            }
+        }
+    });
+}
+
+// ==================== PAYOFF SCENARIO ====================
+
+async function loadPayoffScenario() {
+    try {
+        const response = await authFetch(`${API_BASE}/dashboard/payoff-scenario`);
+        const data = await response.json();
+        
+        // Update summary
+        document.getElementById('avalancheInterest').textContent = formatCurrency(data.total_interest_avalanche || 0);
+        document.getElementById('snowballInterest').textContent = formatCurrency(data.total_interest_snowball || 0);
+        
+        if (data.debt_free_date) {
+            const dt = new Date(data.debt_free_date);
+            document.getElementById('scenarioDebtFreeDate').textContent = 
+                dt.toLocaleDateString() + ` (${data.months_to_debt_free} months)`;
+        } else {
+            document.getElementById('scenarioDebtFreeDate').textContent = 'Unable to calculate';
+        }
+        
+        if (data.debt_free_with_extra && data.debt_free_with_extra.debt_free_date) {
+            const dt = new Date(data.debt_free_with_extra.debt_free_date);
+            document.getElementById('scenarioWithExtra').textContent = 
+                dt.toLocaleDateString() + ` (${data.debt_free_with_extra.months_to_debt_free} months)`;
+        } else {
+            document.getElementById('scenarioWithExtra').textContent = 'N/A';
+        }
+        
+        // Render chart
+        renderPayoffScenarioChart(data.monthly_schedule || []);
+    } catch (error) {
+        console.error('Error loading payoff scenario:', error);
+    }
+}
+
+function renderPayoffScenarioChart(schedule) {
+    const canvas = document.getElementById('payoffScenarioChart');
+    if (!canvas) return;
+    
+    if (payoffScenarioChart) {
+        payoffScenarioChart.destroy();
+    }
+    
+    if (schedule.length === 0) {
+        return;
+    }
+    
+    // Collect all debt names
+    const debtNames = new Set();
+    schedule.forEach(s => {
+        s.debts.forEach(d => debtNames.add(d.name));
+    });
+    
+    const colorPalette = [
+        'rgb(239, 68, 68)', 'rgb(245, 158, 11)', 'rgb(234, 179, 8)',
+        'rgb(34, 197, 94)', 'rgb(59, 130, 246)', 'rgb(168, 85, 247)',
+        'rgb(236, 72, 153)'
+    ];
+    
+    const colors = {};
+    Array.from(debtNames).forEach((name, i) => {
+        colors[name] = colorPalette[i % colorPalette.length];
+    });
+    
+    const labels = schedule.map(s => `Month ${s.month}`);
+    const datasets = Array.from(debtNames).map(name => {
+        return {
+            label: name,
+            data: schedule.map(s => {
+                const debt = s.debts.find(d => d.name === name);
+                return debt ? debt.balance : 0;
+            }),
+            borderColor: colors[name],
+            backgroundColor: colors[name].replace('rgb', 'rgba').replace(')', ', 0.3)'),
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3
+        };
+    });
+    
+    // Add total
+    datasets.push({
+        label: 'Total Debt',
+        data: schedule.map(s => s.debts.reduce((sum, d) => sum + d.balance, 0)),
+        borderColor: '#000000',
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        borderWidth: 3,
+        fill: true,
+        tension: 0.3
+    });
+    
+    const ctx = canvas.getContext('2d');
+    
+    payoffScenarioChart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: labels, datasets: datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                title: {
+                    display: true,
+                    text: 'Debt Payoff Timeline (Avalanche Method)',
+                    color: '#f1f5f9',
+                    font: { size: 14, weight: 'bold' }
+                },
+                legend: {
+                    labels: { color: '#f1f5f9', padding: 10 }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            return context.dataset.label + ': ' + formatCurrency(context.parsed.y);
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: { color: '#94a3b8' },
+                    grid: { color: '#334155' }
+                },
+                y: {
+                    stacked: false,
+                    ticks: {
+                        color: '#94a3b8',
+                        callback: function(value) { return '$' + (value / 1000).toFixed(0) + 'k'; }
+                    },
+                    grid: { color: '#334155' },
+                    title: { display: true, text: 'Balance ($)', color: '#f1f5f9' }
+                }
+            }
+        }
+    });
 }
 

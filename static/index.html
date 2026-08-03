@@ -114,6 +114,8 @@
             <button class="tab-button" onclick="showTab('expenses-tab')">Expenses</button>
             <button class="tab-button" onclick="showTab('investments-tab')">Investments</button>
             <button class="tab-button" onclick="showTab('income-tab')">Income</button>
+            <button class="tab-button" onclick="showTab('statements-tab')">Statements</button>
+            <button class="tab-button" onclick="showTab('projections-tab')">Projections</button>
         </div>
 
         <!-- Assets Tab -->
@@ -209,6 +211,75 @@
                 <button class="btn-primary" onclick="showAddIncomeModal()">+ Add Income</button>
             </div>
             <div id="incomeList" class="items-list"></div>
+        </div>
+
+        <!-- Statements Tab -->
+        <div id="statements-tab" class="tab-content">
+            <div class="section-header">
+                <h2>🏦 Bank Statements</h2>
+                <div>
+                    <input type="file" id="statementFileInput" accept=".csv,.pdf" style="display: none;" onchange="uploadStatement(event)">
+                    <button class="btn-primary" onclick="document.getElementById('statementFileInput').click()">📤 Upload Statement</button>
+                </div>
+            </div>
+            <div id="statementsList" class="items-list"></div>
+            
+            <div id="transactionsView" style="display: none; margin-top: 2rem;">
+                <div class="section-header">
+                    <h3>📋 Transactions</h3>
+                    <div id="transactionActions" style="display: flex; gap: 0.5rem;">
+                        <button class="btn-secondary" onclick="categorizeStatement(currentStatementId, false)">Auto-Categorize</button>
+                        <button class="btn-secondary" onclick="categorizeStatement(currentStatementId, true)">Categorize & Create Records</button>
+                    </div>
+                </div>
+                <div id="transactionsList" class="items-list"></div>
+            </div>
+        </div>
+
+        <!-- Projections Tab -->
+        <div id="projections-tab" class="tab-content">
+            <div class="section-header">
+                <h2>📊 Financial Projections</h2>
+            </div>
+            
+            <div class="card" style="margin-bottom: 2rem;">
+                <h3>📈 Projected Income</h3>
+                <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;">
+                    <label>Projection Length (months):</label>
+                    <select id="projectionMonths" onchange="loadIncomeProjection()">
+                        <option value="12">1 Year</option>
+                        <option value="24">2 Years</option>
+                        <option value="60" selected>5 Years</option>
+                        <option value="120">10 Years</option>
+                    </select>
+                </div>
+                <canvas id="incomeProjectionChart" style="max-height: 400px;"></canvas>
+            </div>
+            
+            <div class="card">
+                <h3>🎯 Debt Payoff Scenario</h3>
+                <div id="payoffScenarioSummary" style="margin-bottom: 1.5rem;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                        <div class="debt-free-date">
+                            <span class="label">Avalanche Total Interest:</span>
+                            <span class="value negative" id="avalancheInterest">$0</span>
+                        </div>
+                        <div class="debt-free-date">
+                            <span class="label">Snowball Total Interest:</span>
+                            <span class="value negative" id="snowballInterest">$0</span>
+                        </div>
+                        <div class="debt-free-date">
+                            <span class="label">Debt-Free Date:</span>
+                            <span class="value" id="scenarioDebtFreeDate">Calculating...</span>
+                        </div>
+                        <div class="debt-free-date">
+                            <span class="label">With +$500/mo Extra:</span>
+                            <span class="value" id="scenarioWithExtra">Calculating...</span>
+                        </div>
+                    </div>
+                </div>
+                <canvas id="payoffScenarioChart" style="max-height: 400px;"></canvas>
+            </div>
         </div>
 
         <!-- Value Changes Section -->

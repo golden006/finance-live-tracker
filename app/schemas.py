@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field, EmailStr
-from datetime import datetime
+from datetime import datetime, date
 from typing import Optional, List
-from app.models import AssetType, LiabilityType
+from app.models import AssetType, LiabilityType, GrowthType
 
 
 # User/Auth Schemas
@@ -238,6 +238,9 @@ class IncomeBase(BaseModel):
     amount: float
     frequency: str = "monthly"
     is_recurring: bool = True
+    annual_raise_percentage: float = 3.0
+    expected_end_date: Optional[date] = None
+    growth_type: GrowthType = GrowthType.FIXED
     notes: Optional[str] = None
     is_active: bool = True
 
@@ -251,6 +254,9 @@ class IncomeUpdate(BaseModel):
     amount: Optional[float] = None
     frequency: Optional[str] = None
     is_recurring: Optional[bool] = None
+    annual_raise_percentage: Optional[float] = None
+    expected_end_date: Optional[date] = None
+    growth_type: Optional[GrowthType] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
 
@@ -262,6 +268,76 @@ class Income(IncomeBase):
     
     class Config:
         from_attributes = True
+
+
+# Bank Statement Schemas
+class BankStatementBase(BaseModel):
+    filename: str
+    file_type: Optional[str] = None
+
+
+class BankStatementCreate(BankStatementBase):
+    pass
+
+
+class BankStatement(BankStatementBase):
+    id: int
+    user_id: int
+    upload_date: datetime
+    status: str
+    transaction_count: int
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class TransactionBase(BaseModel):
+    date: date
+    description: str
+    amount: float
+    transaction_type: Optional[str] = None
+    category: Optional[str] = None
+    is_recurring: bool = False
+
+
+class TransactionCreate(TransactionBase):
+    statement_id: int
+
+
+class TransactionUpdate(BaseModel):
+    transaction_type: Optional[str] = None
+    category: Optional[str] = None
+    is_recurring: Optional[bool] = None
+
+
+class Transaction(TransactionBase):
+    id: int
+    statement_id: int
+    is_categorized: bool
+    
+    class Config:
+        from_attributes = True
+
+
+class CategorizeRequest(BaseModel):
+    create_income_expenses: bool = False
+
+
+class IncomeProjectionPoint(BaseModel):
+    month: int
+    date: date
+    total_income: float
+    income_sources: List[dict] = []
+
+
+class PayoffScenario(BaseModel):
+    debt_free_date: Optional[str] = None
+    months_to_debt_free: Optional[int] = None
+    total_interest_avalanche: float = 0.0
+    total_interest_snowball: float = 0.0
+    monthly_schedule: List[dict] = []
+    debt_free_with_extra: Optional[dict] = None
 
 
 # Dashboard/Summary Schemas

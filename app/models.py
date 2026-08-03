@@ -1,6 +1,6 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Enum, Boolean, Text
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Enum, Boolean, Text, Date
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from datetime import datetime, date
 import enum
 from app.database import Base
 
@@ -37,6 +37,7 @@ class User(Base):
     expenses = relationship("Expense", back_populates="user", cascade="all, delete-orphan")
     investments = relationship("Investment", back_populates="user", cascade="all, delete-orphan")
     income = relationship("Income", back_populates="user", cascade="all, delete-orphan")
+    bank_statements = relationship("BankStatement", back_populates="user", cascade="all, delete-orphan")
 
 
 class Asset(Base):
@@ -200,6 +201,12 @@ class InvestmentValueHistory(Base):
     investment = relationship("Investment", back_populates="value_history")
 
 
+class GrowthType(str, enum.Enum):
+    FIXED = "fixed"
+    LINEAR = "linear"
+    COMPOUND = "compound"
+
+
 class Income(Base):
     __tablename__ = "income"
     
@@ -210,6 +217,11 @@ class Income(Base):
     frequency = Column(String, default="monthly")  # weekly, bi-weekly, monthly, yearly
     is_recurring = Column(Boolean, default=True)
     
+    # Projection fields
+    annual_raise_percentage = Column(Float, default=3.0)  # Default 3% annual raise
+    expected_end_date = Column(Date, nullable=True)  # For temporary income sources
+    growth_type = Column(Enum(GrowthType), default=GrowthType.FIXED)
+    
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     
@@ -218,4 +230,40 @@ class Income(Base):
     
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class BankStatement(Base):
+    __tablename__ = "bank_statements"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    filename = Column(String, nullable=False)
+    upload_date = Column(DateTime, default=datetime.utcnow)
+    status = Column(String, default="pending")  # pending, parsed, categorized, error
+    transaction_count = Column(Integer, default=0)
+    file_type = Column(String, nullable=True)  # csv, pdf
+    file_path = Column(String, nullable=True)  # stored file path
+    
+    # Relationships
+    user = relationship("User", back_populates="bank_statements")
+    transactions = relationship("Transaction", back_populates="statement", cascade="all, delete-orphan")
+    
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    statement_id = Column(Integer, ForeignKey("bank_statements.id"), nullable=False, index=True)
+    date = Column(Date, nullable=False)
+    description = Column(String, nullable=False)
+    amount = Column(Float, nullable=False)
+    transaction_type = Column(String, nullable=True)  # income, expense
+    category = Column(String, nullable=True)  # shopping, gas, groceries, etc.
+    is_recurring = Column(Boolean, default=False)
+    is_categorized = Column(Boolean, default=False)
+    
+    # Relationships
+    statement = relationship("BankStatement", back_populates="transactions")
 

@@ -1,8 +1,9 @@
 from sqlalchemy.orm import Session
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 from typing import List, Optional, Dict, Tuple
 import logging
 from app import models, schemas
+import calendar
 
 logger = logging.getLogger(__name__)
 
@@ -325,4 +326,279 @@ class CalculationService:
             })
         
         return prioritized
+
+    @staticmethod
+    def calculate_projected_income(db: Session, user_id: int, months: int = 60) -> List[Dict]:
+        """
+        Project monthly income for N months into the future, accounting for:
+        - Annual raises (fixed, linear, compound growth)
+        - Ending income sources (expected_end_date)
+        - Different frequencies (weekly, bi-weekly, monthly, yearly)
+        """
+        incomes = db.query(models.Income).filter(
+            models.Income.user_id == user_id,
+            models.Income.is_active == True
+        ).all()
+        
+        today = date.today()
+        projections = []
+        
+        for month_idx in range(months):
+            # Calculate the date for this projection point
+            proj_year = today.year + (today.month - 1 + month_idx) // 12
+            proj_month = (today.month - 1 + month_idx) % 12 + 1
+            proj_date = date(proj_year, proj_month, 1)
+            
+            total_income = 0.0
+            income_sources = []
+            
+            for inc in incomes:
+                # Check if income has ended
+                if inc.expected_end_date and proj_date > inc.expected_end_date:
+                    continue
+                
+                # Calculate years elapsed since income start (use created_at as proxy)
+                years_elapsed = month_idx / 12.0
+                
+                # Calculate base monthly amount
+                base_monthly = 0.0
+                if inc.frequency == "weekly":
+                    base_monthly = inc.amount * 4.33
+                elif inc.frequency == "bi-weekly":
+                    base_monthly = inc.amount * 2.17
+                elif inc.frequency == "monthly":
+                    base_monthly = inc.amount
+                elif inc.frequency == "yearly":
+                    base_monthly = inc.amount / 12
+                
+                # Apply growth based on growth_type
+                projected_amount = base_monthly
+                if inc.growth_type == models.GrowthType.FIXED:
+                    # No growth, stays the same
+                    pass
+                elif inc.growth_type == models.GrowthType.LINEAR:
+                    # Linear growth: increase by raise% of original each year
+                    annual_increase = base_monthly * (inc.annual_raise_percentage / 100)
+                    projected_amount = base_monthly + (annual_increase * years_elapsed)
+                elif inc.growth_type == models.GrowthType.COMPOUND:
+                    # Compound growth: increase by raise% each year, compounding
+                    yearly_factor = (1 + inc.annual_raise_percentage / 100) ** years_elapsed
+                    projected_amount = base_monthly * yearly_factor
+                
+                total_income += projected_amount
+                income_sources.append({
+                    "name": inc.name,
+                    "amount": round(projected_amount, 2),
+                    "growth_type": inc.growth_type.value if inc.growth_type else "fixed"
+                })
+            
+            projections.append({
+                "month": month_idx + 1,
+                "date": proj_date.isoformat(),
+                "total_income": round(total_income, 2),
+                "income_sources": income_sources
+            })
+        
+        return projections
+
+    @staticmethod
+    def calculate_enhanced_debt_free_date(db: Session, user_id: int, extra_monthly: float = 0) -> Dict:
+        """
+        Enhanced debt-free date calculation using:
+        - Current cash flow (income minus expenses)
+        - Bank statement transaction data if available
+        - Avalanche method with surplus allocation
+        """
+        # Get current cash flow
+        cash_flow = CalculationService.calculate_cash_flow(db, user_id)
+        surplus = cash_flow.monthly_cash_flow + extra_monthly
+        
+        # Get all active liabilities
+        liabilities = db.query(models.Liability).filter(
+            models.Liability.user_id == user_id,
+            models.Liability.is_active == True
+        ).all()
+        
+        if not liabilities:
+            return {
+                "debt_free_date": datetime.now().isoformat(),
+                "months_to_debt_free": 0,
+                "total_interest_paid": 0,
+                "surplus_used": surplus
+            }
+        
+        # Build debt list for avalanche
+        debt_list = []
+        for lib in liabilities:
+            min_payment = lib.monthly_payment or 0
+            if min_payment == 0:
+                # Estimate minimum payment
+                daily_rate = lib.interest_rate / 365 / 100
+                temp_balance = lib.current_balance
+                for _ in range(30):
+                    temp_balance += temp_balance * daily_rate
+                monthly_interest = temp_balance - lib.current_balance
+                min_payment = max(monthly_interest + (lib.current_balance * 0.02), 25)
+            
+            debt_list.append({
+                "id": lib.id,
+                "name": lib.name,
+                "balance": lib.current_balance,
+                "rate": lib.interest_rate,
+                "min_payment": min_payment,
+                "type": lib.liability_type.value if lib.liability_type else "other"
+            })
+        
+        # Sort by interest rate (highest first) - avalanche method
+        debt_list.sort(key=lambda x: x["rate"], reverse=True)
+        
+        # Simulate month-by-month payoff
+        months = 0
+        total_interest_paid = 0.0
+        max_months = 600
+        schedule = []
+        available_surplus = max(surplus, 0)
+        
+        while any(d["balance"] > 0.01 for d in debt_list) and months < max_months:
+            months += 1
+            month_info = {"month": months, "debts": [], "focus_debt": None}
+            month_interest = 0.0
+            
+            # Accrue interest (30 days of daily compounding)
+            for debt in debt_list:
+                if debt["balance"] > 0.01:
+                    daily_rate = debt["rate"] / 365 / 100
+                    balance_before = debt["balance"]
+                    for _ in range(30):
+                        debt["balance"] += debt["balance"] * daily_rate
+                    interest = debt["balance"] - balance_before
+                    month_interest += interest
+                    total_interest_paid += interest
+            
+            # Pay minimums on all debts
+            for debt in debt_list:
+                if debt["balance"] > 0.01:
+                    payment = min(debt["min_payment"], debt["balance"])
+                    debt["balance"] -= payment
+            
+            # Apply surplus to highest-interest debt
+            remaining_surplus = available_surplus
+            for debt in debt_list:
+                if debt["balance"] > 0.01 and remaining_surplus > 0:
+                    month_info["focus_debt"] = debt["name"]
+                    extra = min(remaining_surplus, debt["balance"])
+                    debt["balance"] -= extra
+                    remaining_surplus -= extra
+                    
+                    # Cascade minimum payment when debt is paid off
+                    if debt["balance"] <= 0.01:
+                        available_surplus += debt["min_payment"]
+                    break
+            
+            # Record snapshot every 3 months
+            if months % 3 == 0 or months == 1 or all(d["balance"] <= 0.01 for d in debt_list):
+                month_info["debts"] = [{"name": d["name"], "balance": round(max(0, d["balance"]), 2)} for d in debt_list]
+                month_info["month_interest"] = round(month_interest, 2)
+                schedule.append(month_info)
+        
+        debt_free_date = None
+        if months < max_months:
+            debt_free_date = (datetime.now() + timedelta(days=months * 30)).isoformat()
+        
+        return {
+            "debt_free_date": debt_free_date,
+            "months_to_debt_free": months if months < max_months else None,
+            "total_interest_paid": round(total_interest_paid, 2),
+            "surplus_used": round(surplus, 2),
+            "schedule": schedule
+        }
+
+    @staticmethod
+    def calculate_payoff_scenario(db: Session, user_id: int, extra_per_month: float = 0) -> Dict:
+        """
+        Complete payoff scenario with avalanche vs snowball comparison.
+        """
+        # Avalanche (highest interest first)
+        avalanche_result = CalculationService.calculate_enhanced_debt_free_date(db, user_id, extra_per_month)
+        
+        # Snowball (lowest balance first)
+        liabilities = db.query(models.Liability).filter(
+            models.Liability.user_id == user_id,
+            models.Liability.is_active == True
+        ).all()
+        
+        cash_flow = CalculationService.calculate_cash_flow(db, user_id)
+        surplus = cash_flow.monthly_cash_flow + extra_per_month
+        
+        # Build debt list sorted by balance (lowest first) for snowball
+        debt_list_snowball = []
+        for lib in liabilities:
+            min_payment = lib.monthly_payment or 0
+            if min_payment == 0:
+                daily_rate = lib.interest_rate / 365 / 100
+                temp_balance = lib.current_balance
+                for _ in range(30):
+                    temp_balance += temp_balance * daily_rate
+                monthly_interest = temp_balance - lib.current_balance
+                min_payment = max(monthly_interest + (lib.current_balance * 0.02), 25)
+            
+            debt_list_snowball.append({
+                "id": lib.id,
+                "name": lib.name,
+                "balance": lib.current_balance,
+                "rate": lib.interest_rate,
+                "min_payment": min_payment
+            })
+        debt_list_snowball.sort(key=lambda x: x["balance"])  # Lowest balance first
+        
+        # Simulate snowball
+        months = 0
+        total_interest_snowball = 0.0
+        max_months = 600
+        available_surplus = max(surplus, 0)
+        
+        while any(d["balance"] > 0.01 for d in debt_list_snowball) and months < max_months:
+            months += 1
+            for debt in debt_list_snowball:
+                if debt["balance"] > 0.01:
+                    daily_rate = debt["rate"] / 365 / 100
+                    balance_before = debt["balance"]
+                    for _ in range(30):
+                        debt["balance"] += debt["balance"] * daily_rate
+                    total_interest_snowball += debt["balance"] - balance_before
+            
+            for debt in debt_list_snowball:
+                if debt["balance"] > 0.01:
+                    payment = min(debt["min_payment"], debt["balance"])
+                    debt["balance"] -= payment
+            
+            remaining_surplus = available_surplus
+            for debt in debt_list_snowball:
+                if debt["balance"] > 0.01 and remaining_surplus > 0:
+                    extra = min(remaining_surplus, debt["balance"])
+                    debt["balance"] -= extra
+                    remaining_surplus -= extra
+                    if debt["balance"] <= 0.01:
+                        available_surplus += debt["min_payment"]
+                    break
+        
+        # Calculate with additional $X extra
+        extra_scenario = None
+        if extra_per_month == 0:
+            extra_scenario = CalculationService.calculate_enhanced_debt_free_date(db, user_id, 500)
+        
+        return {
+            "debt_free_date": avalanche_result.get("debt_free_date"),
+            "months_to_debt_free": avalanche_result.get("months_to_debt_free"),
+            "total_interest_avalanche": avalanche_result.get("total_interest_paid", 0),
+            "total_interest_snowball": round(total_interest_snowball, 2),
+            "monthly_schedule": avalanche_result.get("schedule", []),
+            "surplus_used": avalanche_result.get("surplus_used", 0),
+            "debt_free_with_extra": {
+                "debt_free_date": extra_scenario.get("debt_free_date") if extra_scenario else None,
+                "months_to_debt_free": extra_scenario.get("months_to_debt_free") if extra_scenario else None,
+                "extra_amount": 500,
+                "total_interest": extra_scenario.get("total_interest_paid", 0) if extra_scenario else 0
+            } if extra_scenario else None
+        }
 

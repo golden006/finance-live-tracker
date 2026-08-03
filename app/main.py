@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
 from app.database import engine, Base
-from app.routers import assets, liabilities, expenses, investments, income, dashboard, auth
+from app.routers import assets, liabilities, expenses, investments, income, dashboard, auth, statements
 import logging
 
 # Configure logging
@@ -36,6 +36,7 @@ app.include_router(expenses.router)
 app.include_router(investments.router)
 app.include_router(income.router)
 app.include_router(dashboard.router)
+app.include_router(statements.router)
 
 # Serve static files
 try:
