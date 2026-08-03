@@ -8,10 +8,10 @@ class Settings(BaseSettings):
     secret_key: str = "your-secret-key-change-in-production-make-it-long-and-random"
     debug: bool = True
     
-    # JWT Settings
+    # JWT Settings — 365 day expiry so logins persist across rebuilds
     jwt_secret_key: str = "your-jwt-secret-key-change-in-production"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 10080  # 7 days
+    access_token_expire_minutes: int = 525600  # 365 days
     
     # API Keys
     zillow_api_key: str = ""

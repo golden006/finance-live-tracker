@@ -3,9 +3,10 @@ version: '3.8'
 services:
   db:
     image: postgres:15-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: financeuser
-      POSTGRES_PASSWORD: financepass
+      POSTGRES_PASSWORD: K1ll3rD3bt2026!Secure
       POSTGRES_DB: financedb
     ports:
       - "5433:5432"
@@ -19,6 +20,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     ports:
       - "6379:6379"
     volumes:
@@ -31,13 +33,13 @@ services:
 
   web:
     build: .
+    restart: unless-stopped
     ports:
       - "7843:8000"
     volumes:
       - .:/app
-    environment:
-      DATABASE_URL: postgresql://financeuser:financepass@db:5432/financedb
-      REDIS_URL: redis://redis:6379
+      - uploaded_statements:/app/uploads
+    env_file: .env
     depends_on:
       db:
         condition: service_healthy
@@ -46,24 +48,23 @@ services:
 
   celery_worker:
     build: .
+    restart: unless-stopped
     command: celery -A app.celery_worker worker --loglevel=info
     volumes:
       - .:/app
-    environment:
-      DATABASE_URL: postgresql://financeuser:financepass@db:5432/financedb
-      REDIS_URL: redis://redis:6379
+      - uploaded_statements:/app/uploads
+    env_file: .env
     depends_on:
       - db
       - redis
 
   celery_beat:
     build: .
+    restart: unless-stopped
     command: celery -A app.celery_worker beat --loglevel=info
     volumes:
       - .:/app
-    environment:
-      DATABASE_URL: postgresql://financeuser:financepass@db:5432/financedb
-      REDIS_URL: redis://redis:6379
+    env_file: .env
     depends_on:
       - db
       - redis
@@ -71,4 +72,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
-
+  uploaded_statements:
